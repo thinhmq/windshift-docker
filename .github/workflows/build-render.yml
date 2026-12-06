@@ -73,68 +73,17 @@ jobs:
           repository: ${{ env.SOURCE_REPO }}
           ref: ${{ needs.resolve.outputs.tag }}
 
-      - name: Patch startup and mcp
+      - name: Patch mcp loopback guard
         run: |
           python3 - <<'PY'
           import pathlib
 
-          def patch(path, pairs):
-              p = pathlib.Path(path)
-              s = p.read_text()
-              for old, new in pairs:
-                  assert old in s, f"anchor not found in {path}: {old[:60]!r}"
-                  s = s.replace(old, new, 1)
-              p.write_text(s)
-
-          patch("internal/database/postgres.go", [
-              ('\t"log/slog"\n', '\t"log/slog"\n\t"os"\n'),
-              ('\tif err := runPendingMigrations(p, Catalog); err != nil {\n'
-               '\t\treturn fmt.Errorf("apply database migrations: %w", err)\n'
-               '\t}\n',
-               '\tif os.Getenv("WINDSHIFT_SKIP_MIGRATIONS") == "1" {\n'
-               '\t\tslog.Warn("skipping pending migrations")\n'
-               '\t} else if err := runPendingMigrations(p, Catalog); err != nil {\n'
-               '\t\treturn fmt.Errorf("apply database migrations: %w", err)\n'
-               '\t}\n'),
-          ])
-
-          patch("internal/server/server.go", [
-              ('\tcfg := s.config\n\tutils.SetSkipTLSVerify',
-               '\tcfg := s.config\n\tt0 := time.Now()\n\tutils.SetSkipTLSVerify'),
-              ('\tif err = s.db.Initialize(); err != nil {\n'
-               '\t\treturn fmt.Errorf("failed to initialize database: %w", err)\n'
-               '\t}\n',
-               '\tif err = s.db.Initialize(); err != nil {\n'
-               '\t\treturn fmt.Errorf("failed to initialize database: %w", err)\n'
-               '\t}\n'
-               '\tslog.Info("startup timing", "step", "db_initialize", "ms", time.Since(t0).Milliseconds())\n'),
-              ('\tif err = database.ValidateCanonicalSchemaCheckpoint(s.db); err != nil {\n'
-               '\t\treturn fmt.Errorf("database startup refused: %w", err)\n'
-               '\t}\n',
-               '\tif err = database.ValidateCanonicalSchemaCheckpoint(s.db); err != nil {\n'
-               '\t\treturn fmt.Errorf("database startup refused: %w", err)\n'
-               '\t}\n'
-               '\tslog.Info("startup timing", "step", "validate_checkpoint", "ms", time.Since(t0).Milliseconds())\n'),
-              ('\tobjectTranslationService := objecttranslation.NewService(s.db)\n'
-               '\tif err := objectTranslationService.SyncSystem(context.Background(), objecttranslation.ShippedSystemTranslations()); err != nil {\n'
-               '\t\treturn fmt.Errorf("sync shipped object translations: %w", err)\n'
-               '\t}\n',
-               '\tobjectTranslationService := objecttranslation.NewService(s.db)\n'
-               '\tif os.Getenv("WINDSHIFT_SKIP_MIGRATIONS") == "1" {\n'
-               '\t\tslog.Warn("skipping shipped object translation sync")\n'
-               '\t} else if err := objectTranslationService.SyncSystem(context.Background(), objecttranslation.ShippedSystemTranslations()); err != nil {\n'
-               '\t\treturn fmt.Errorf("sync shipped object translations: %w", err)\n'
-               '\t}\n'
-               '\tslog.Info("startup timing", "step", "sync_system_translations", "ms", time.Since(t0).Milliseconds())\n'),
-              ('\tsetupCompleted, err := checkSetupStatusWithRetry(s.db, 5, time.Second)\n',
-               '\tslog.Info("startup timing", "step", "before_setup_status", "ms", time.Since(t0).Milliseconds())\n'
-               '\tsetupCompleted, err := checkSetupStatusWithRetry(s.db, 5, time.Second)\n'),
-          ])
-
-          patch("internal/mcp/server.go", [
-              ('&mcp.StreamableHTTPOptions{',
-               '&mcp.StreamableHTTPOptions{\n\t\t\tDisableLocalhostProtection: true,'),
-          ])
+          p = pathlib.Path("internal/mcp/server.go")
+          s = p.read_text()
+          anchor = "&mcp.StreamableHTTPOptions{"
+          assert s.count(anchor) == 1, "anchor not unique"
+          s = s.replace(anchor, anchor + "\n\t\t\tDisableLocalhostProtection: true,", 1)
+          p.write_text(s)
           PY
 
       - name: Read commit
